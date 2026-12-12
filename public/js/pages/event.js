@@ -1,14 +1,26 @@
 // The event page: view an event, choose tickets, check out, pay.
 // This page only talks to api.js and ui.js. It never calls fetch.
+//
+// Build 7: the data is real. Booking needs an attendee account, so a visitor is
+// sent to log in first and brought back here afterwards.
 
-import { getEvent, createBooking, pay, cardToToken, testCards } from '../api.js';
+import { getEvent, getBooking, createBooking, pay, cardToToken, testCards } from '../api.js';
 import {
-  el, clear, formatDate, formatMoney, priceLabel, formatCountdown, totalSeatsLeft, seatsBadge, artClass, icon,
+  el, clear, formatDate, formatMoney, priceLabel, formatCountdown, totalSeatsLeft, lowestPriceCents,
+  seatsBadge, artClass, icon, friendlyError,
 } from '../ui.js';
+import { currentUser, loginUrl } from '../session.js';
+import { renderNav } from '../nav.js';
+
+renderNav('browse');
 
 const MAX_PER_BOOKING = 10;
 const page = document.getElementById('page');
-const eventId = new URLSearchParams(location.search).get('id');
+const params = new URLSearchParams(location.search);
+const eventId = params.get('id');
+const payReference = params.get('pay');
+const eventUrl = eventId ? `/event.html?id=${encodeURIComponent(eventId)}` : '/';
+const user = currentUser();
 
 let currentEvent = null;
 let holdTimer = null;
@@ -16,6 +28,10 @@ let holdTimer = null;
 function stopTimer() {
   if (holdTimer) clearInterval(holdTimer);
   holdTimer = null;
+}
+
+function goToLogin() {
+  location.href = loginUrl(location.pathname + location.search);
 }
 
 function backLink() {
@@ -32,10 +48,17 @@ function showMessage(title, text) {
   ]));
 }
 
+// Why this person cannot book right now, or null if they can.
+function bookingBlock(event) {
+  if (event.status !== 'published') return 'This event is a draft, so nobody can book it yet.';
+  if (user && user.role !== 'attendee') return `You are logged in as ${user.role === 'organizer' ? 'an organizer' : 'a staff member'}. Only attendee accounts can book tickets.`;
+  return null;
+}
+
 // ---- The page around the panel ----------------------------------------
 function renderEvent(event, panel) {
   const left = totalSeatsLeft(event);
-  const badge = seatsBadge(left);
+  const badge = event.status === 'published' ? seatsBadge(left) : { text: 'Draft', tone: 'low' };
   document.title = `${event.title} | Gatherly`;
   clear(page);
   page.append(
@@ -50,12 +73,13 @@ function renderEvent(event, panel) {
       el('div', { class: 'event-main' }, [
         el('div', { class: 'info-grid' }, [
           info('calendar', 'When', formatDate(event.startsAt)),
-          info('pin', 'Where', `${event.venue}, ${event.city}`),
-          info('ticket', 'From', priceLabel(Math.min(...event.tiers.map((t) => t.priceCents)))),
+          info('pin', 'Where', [event.venue, event.city].filter(Boolean).join(', ')),
+          info('ticket', 'From', event.tiers.length ? priceLabel(lowestPriceCents(event)) : 'No tickets yet'),
         ]),
         el('section', { class: 'note-box' }, [
           el('h2', { text: 'How booking works' }),
           el('ul', {}, [
+            el('li', { text: 'You need an attendee account to book. It takes a minute to make one.' }),
             el('li', { text: 'Pick one ticket type and how many you want. You can book up to 10 at a time.' }),
             el('li', { text: 'Your seats are held while you pay, and a countdown shows how long you have.' }),
             el('li', { text: 'Payments are simulated, so no real money moves.' }),
@@ -84,14 +108,26 @@ function showPanel(panel) {
   }
 }
 
+function alertBox() {
+  const text = el('span');
+  const node = el('p', { class: 'alert', role: 'alert', hidden: true }, [icon('alert'), text]);
+  return {
+    node,
+    show(message) { text.textContent = message; node.hidden = false; },
+    hide() { node.hidden = true; text.textContent = ''; },
+  };
+}
+
 // ---- Step 1: choose tickets --------------------------------------------
 function buildTicketPanel(event) {
+  const block = bookingBlock(event);
   // One booking is for one tier, so choosing seats in one tier clears the others.
   const rows = event.tiers.map((tier) => ({ tier, quantity: 0 }));
   const errorBox = alertBox();
   const totalEl = el('span', { class: 'summary-total', text: formatMoney(0) });
   const countEl = el('span', { class: 'summary-label', text: 'No tickets yet' });
-  const bookButton = el('button', { type: 'button', class: 'btn btn-primary btn-block', text: 'Choose tickets', disabled: true });
+  const idleLabel = block ? 'Booking unavailable' : 'Choose tickets';
+  const bookButton = el('button', { type: 'button', class: 'btn btn-primary btn-block', text: idleLabel, disabled: true });
 
   for (const row of rows) buildTierRow(row);
 
@@ -108,7 +144,7 @@ function buildTicketPanel(event) {
       onclick: () => setQuantity(row, row.quantity - 1),
     });
     row.plus = el('button', {
-      type: 'button', 'aria-label': `More ${row.tier.name} tickets`, text: '+',
+      type: 'button', 'aria-label': `More ${row.tier.name} tickets`, text: '+', disabled: Boolean(block),
       onclick: () => setQuantity(row, row.quantity + 1),
     });
     row.node = el('div', { class: `tier${soldOut ? ' is-soldout' : ''}` }, [
@@ -141,26 +177,31 @@ function buildTicketPanel(event) {
       if (row.tier.seatsLeft <= 0) continue;
       row.qtyEl.textContent = String(row.quantity);
       row.minus.disabled = row.quantity <= 0;
-      row.plus.disabled = row.quantity >= maxFor(row);
+      row.plus.disabled = Boolean(block) || row.quantity >= maxFor(row);
       row.node.classList.toggle('is-selected', row.quantity > 0);
       if (row.quantity > 0) chosen = row;
     }
     if (!chosen) {
       totalEl.textContent = formatMoney(0);
       countEl.textContent = 'No tickets yet';
-      bookButton.textContent = 'Choose tickets';
+      bookButton.textContent = idleLabel;
       bookButton.disabled = true;
       return;
     }
     totalEl.textContent = formatMoney(chosen.tier.priceCents * chosen.quantity);
     countEl.textContent = `${chosen.quantity} × ${chosen.tier.name}`;
-    bookButton.textContent = 'Book tickets';
+    // A visitor can pick seats and see the total. Booking asks them to log in.
+    bookButton.textContent = user ? 'Book tickets' : 'Log in to book';
     bookButton.disabled = false;
   }
 
   bookButton.addEventListener('click', async () => {
     const chosen = rows.find((row) => row.quantity > 0);
     if (!chosen) return;
+    if (!user) {
+      goToLogin();
+      return;
+    }
     errorBox.hide();
     bookButton.disabled = true;
     bookButton.textContent = 'Booking…';
@@ -168,6 +209,10 @@ function buildTicketPanel(event) {
       const booking = await createBooking({ tierId: chosen.tier.id, quantity: chosen.quantity });
       showPanel(buildCheckoutPanel(event, chosen.tier, booking));
     } catch (error) {
+      if (error.code === 'UNAUTHENTICATED') {
+        goToLogin();
+        return;
+      }
       if (error.code === 'SOLD_OUT') {
         // Someone else took the seats first. Show fresh numbers and say why.
         const message = `${error.message}. The seat numbers are now up to date.`;
@@ -180,8 +225,10 @@ function buildTicketPanel(event) {
         } catch {
           errorBox.show(message);
         }
+      } else if (error.code === 'FORBIDDEN') {
+        errorBox.show('Only attendee accounts can book tickets.');
       } else {
-        errorBox.show(`We could not book those tickets: ${error.message}`);
+        errorBox.show(`We could not book those tickets: ${friendlyError(error)}`);
       }
       refresh();
     }
@@ -189,25 +236,20 @@ function buildTicketPanel(event) {
 
   const panel = el('aside', { class: 'panel', 'aria-label': 'Tickets' }, [
     el('h2', { text: 'Choose tickets' }),
+    block ? el('p', { class: 'notice', text: block }) : null,
+    event.tiers.length === 0 ? el('p', { class: 'panel-hint', text: 'The organizer has not added tickets yet.' }) : null,
     ...rows.map((row) => row.node),
     el('div', { class: 'summary' }, [countEl, totalEl]),
     errorBox.node,
     bookButton,
-    el('p', { class: 'panel-hint', text: 'One ticket type per booking, up to 10 tickets.' }),
+    el('p', {
+      class: 'panel-hint',
+      text: user ? 'One ticket type per booking, up to 10 tickets.' : 'You can look around without an account. Log in to book.',
+    }),
   ]);
   // When a sold-out answer rebuilds the panel it should still show the message.
   panel.carryMessage = (text) => errorBox.show(text);
   return panel;
-}
-
-function alertBox() {
-  const text = el('span');
-  const node = el('p', { class: 'alert', role: 'alert', hidden: true }, [icon('alert'), text]);
-  return {
-    node,
-    show(message) { text.textContent = message; node.hidden = false; },
-    hide() { node.hidden = true; text.textContent = ''; },
-  };
 }
 
 // ---- Step 2: checkout with a countdown -------------------------------
@@ -245,25 +287,30 @@ function buildCheckoutPanel(event, tier, booking) {
     payButton.disabled = locked;
   }
 
+  function markOver(message) {
+    stopTimer();
+    holdBox.classList.add('is-over');
+    timeEl.textContent = formatCountdown(0);
+    bar.value = 0;
+    labelEl.textContent = 'Time is up';
+    helpEl.textContent = 'Your seats were released. Go back to the event to choose tickets again.';
+    lockForm(true);
+    errorBox.show(message);
+    backButton.hidden = false;
+  }
+
   // The countdown. It follows the clock, so a sleeping tab does not cheat.
-  const endsAt = Date.parse(booking.holdUntil);
+  // The server sends when the hold ends (holdExpiresAt) and cancels the booking itself.
+  const endsAt = Date.parse(booking.holdExpiresAt);
   const totalSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
   function tick() {
     const remaining = Math.ceil((endsAt - Date.now()) / 1000);
     timeEl.textContent = formatCountdown(remaining);
     bar.value = Math.max(0, Math.min(100, (remaining / totalSeconds) * 100));
-    if (remaining <= 0) {
-      stopTimer();
-      holdBox.classList.add('is-over');
-      labelEl.textContent = 'Time is up';
-      helpEl.textContent = 'Your seats were released. Go back to the event to choose tickets again.';
-      lockForm(true);
-      errorBox.show('The time to pay ran out, so this booking was cancelled.');
-      backButton.hidden = false;
-    }
+    if (remaining <= 0) markOver('The time to pay ran out, so this booking was cancelled.');
   }
 
-  const backButton = el('a', { class: 'btn btn-block', href: location.pathname + location.search, text: 'Back to the event', hidden: true });
+  const backButton = el('a', { class: 'btn btn-block', href: eventUrl, text: 'Back to the event', hidden: true });
 
   const form = el('form', { novalidate: true, class: 'form-grid' }, [
     el('h3', { class: 'field-full order-title', text: 'Pay with card' }),
@@ -295,8 +342,7 @@ function buildCheckoutPanel(event, tier, booking) {
       });
     } catch (error) {
       errorBox.show(error.message);
-      const target = { number: fields.number, name: fields.name, expiry: fields.expiry, cvc: fields.cvc };
-      const wrong = /number/i.test(error.message) ? target.number : /name/i.test(error.message) ? target.name : /expiry/i.test(error.message) ? target.expiry : target.cvc;
+      const wrong = /number/i.test(error.message) ? fields.number : /name/i.test(error.message) ? fields.name : /expiry/i.test(error.message) ? fields.expiry : fields.cvc;
       wrong.input.setAttribute('aria-invalid', 'true');
       wrong.input.focus();
       return;
@@ -309,12 +355,20 @@ function buildCheckoutPanel(event, tier, booking) {
       stopTimer();
       showPanel(buildPaidPanel(event, tier, paid));
     } catch (error) {
+      if (error.code === 'UNAUTHENTICATED') {
+        goToLogin();
+        return;
+      }
+      if (error.code === 'BOOKING_EXPIRED') {
+        markOver('The time to pay ran out, so this booking was cancelled.');
+        return;
+      }
       // A declined card keeps the booking pending, so the person can try again.
       payButton.disabled = false;
       payButton.textContent = `Pay ${formatMoney(booking.amountCents)}`;
       errorBox.show(error.code === 'PAYMENT_DECLINED'
         ? 'Your card was declined. You can try again with another card.'
-        : `Payment failed: ${error.message}`);
+        : `Payment failed: ${friendlyError(error)}`);
       fields.number.input.setAttribute('aria-invalid', 'true');
       fields.number.input.focus();
     }
@@ -353,11 +407,28 @@ function buildPaidPanel(event, tier, booking) {
       el('div', { class: 'order-line' }, [el('span', { text: `${booking.quantity} × ${tier.name}` }), el('span', { text: 'Paid' })]),
       el('div', { class: 'order-line order-total' }, [el('span', { text: 'Total' }), el('span', { text: formatMoney(booking.amountCents) })]),
     ]),
-    el('a', { class: 'btn btn-primary btn-block', href: '/', text: 'Browse more events' }),
+    el('a', { class: 'btn btn-primary btn-block', href: '/tickets.html', text: 'View my tickets' }),
+    el('a', { class: 'btn btn-block', href: '/', text: 'Browse more events' }),
   ]);
 }
 
 // ---- Start ---------------------------------------------------------------
+// ?pay=REFERENCE comes from "My tickets", to finish paying for a booking that
+// is still held. It only works for the attendee who made the booking.
+async function resumePanel(event) {
+  if (!payReference || user?.role !== 'attendee') return null;
+  try {
+    const booking = await getBooking(payReference);
+    const tier = event.tiers.find((item) => item.id === booking.tierId);
+    if (booking.eventId !== event.id || !tier) return null;
+    if (booking.status === 'pending') return buildCheckoutPanel(event, tier, booking);
+    if (booking.status === 'paid') return buildPaidPanel(event, tier, booking);
+  } catch {
+    // Not ours, or gone: fall back to the normal ticket panel.
+  }
+  return null;
+}
+
 async function start() {
   if (!eventId) {
     showMessage('No event chosen', 'Pick an event from the list.');
@@ -365,10 +436,15 @@ async function start() {
   }
   try {
     currentEvent = await getEvent(eventId);
-    renderEvent(currentEvent, buildTicketPanel(currentEvent));
   } catch (error) {
     if (error.code === 'NOT_FOUND') showMessage('We could not find that event', 'It may have been unpublished.');
-    else showMessage('We could not load the event', 'Check your connection and try again.');
+    else showMessage('We could not load the event', friendlyError(error));
+    return;
+  }
+  const resumed = await resumePanel(currentEvent);
+  renderEvent(currentEvent, resumed ?? buildTicketPanel(currentEvent));
+  if (payReference && !resumed && user?.role === 'attendee') {
+    page.querySelector('.panel')?.carryMessage?.('That booking is no longer waiting for payment.');
   }
 }
 

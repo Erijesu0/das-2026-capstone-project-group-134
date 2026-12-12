@@ -59,12 +59,34 @@ export function formatCountdown(totalSeconds) {
 }
 
 // ---- Seats ---------------------------------------------------------------
+// The event list gives seatsLeft and minPriceCents directly. The single event
+// gives its tiers. Both work here.
 export function totalSeatsLeft(event) {
-  return event.tiers.reduce((sum, tier) => sum + tier.seatsLeft, 0);
+  if (Number.isFinite(event.seatsLeft)) return event.seatsLeft;
+  return (event.tiers ?? []).reduce((sum, tier) => sum + tier.seatsLeft, 0);
 }
 
 export function lowestPriceCents(event) {
-  return event.tiers.length ? Math.min(...event.tiers.map((tier) => tier.priceCents)) : 0;
+  if (Number.isFinite(event.minPriceCents)) return event.minPriceCents;
+  return event.tiers?.length ? Math.min(...event.tiers.map((tier) => tier.priceCents)) : 0;
+}
+
+// Whole naira typed by a person -> whole cents for the API. Returns NaN if it
+// is not a number of 0 or more. Money is never kept as a decimal.
+export function nairaToCents(text) {
+  const naira = Number(String(text).trim());
+  if (String(text).trim() === '' || !Number.isFinite(naira) || naira < 0) return NaN;
+  return Math.round(naira * 100);
+}
+
+// A calm sentence for each error the person can meet. Pages add their own
+// wording where they know more.
+export function friendlyError(error) {
+  if (error.code === 'NETWORK') return error.message;
+  if (error.code === 'RATE_LIMITED') {
+    return error.retryAfter ? `Too many attempts. Wait ${error.retryAfter} seconds and try again.` : 'Too many attempts. Wait a little and try again.';
+  }
+  return error.message || 'Something went wrong. Try again.';
 }
 
 // { text: 'Only 9 left', tone: 'low' }  tone is a CSS class: ok, low or sold
@@ -91,6 +113,8 @@ const ICONS = {
   check: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM7.5 12.5l3 3 6-7',
   alert: 'M12 3l10 18H2zM12 10v5M12 18v.5',
   ticket: 'M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3zM13 6v12',
+  plus: 'M12 5v14M5 12h14',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
 };
 
 export function icon(name, size = 18) {

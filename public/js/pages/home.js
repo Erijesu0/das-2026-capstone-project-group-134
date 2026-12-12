@@ -5,6 +5,9 @@ import { listEvents } from '../api.js';
 import {
   el, clear, formatDate, dateChip, priceLabel, lowestPriceCents, totalSeatsLeft, seatsBadge, artClass, icon,
 } from '../ui.js';
+import { renderNav } from '../nav.js';
+
+renderNav('browse');
 
 const form = document.getElementById('filters');
 const statusEl = document.getElementById('status');
@@ -118,7 +121,7 @@ async function load() {
   } catch (error) {
     if (request !== latestRequest) return;
     clear(listEl);
-    setStatus('We could not load the events. Check your connection and try again.', true);
+    setStatus(error.code === 'NETWORK' ? error.message : 'We could not load the events. Try again.', true);
     listEl.append(el('li', { class: 'empty' }, [
       el('button', { type: 'button', class: 'btn btn-primary', text: 'Try again', onclick: load }),
     ]));
