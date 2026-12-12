@@ -1,6 +1,17 @@
 // Fake data, shaped like the real API (see docs/api-examples.md).
 // Only api.js may import this file. Pages never do.
 // Prices are whole cents (kobo): 250000 is ₦2,500.
+// Dates are worked out from today, so the sample events are always upcoming.
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+// startsInDays(7, 20) -> 8:00 PM UTC, seven days from now
+function startsInDays(days, hourUtc) {
+  const day = new Date(Date.now() + days * DAY);
+  day.setUTCHours(hourUtc, 0, 0, 0);
+  return day.toISOString();
+}
 
 function tier(id, name, priceCents, capacity, sold) {
   return { id, name, priceCents, capacity, sold, seatsLeft: capacity - sold };
@@ -8,48 +19,64 @@ function tier(id, name, priceCents, capacity, sold) {
 
 export const mockEvents = [
   {
-    id: 'evt-lagos-tech',
-    title: 'Lagos Tech Meetup',
+    id: 'evt-afrobeats-night',
+    title: 'Lagos Afrobeats Night',
     city: 'Lagos',
-    venue: 'Landmark Centre',
-    startsAt: '2026-12-05T17:00:00Z',
+    venue: 'The Glasshouse',
+    startsAt: startsInDays(7, 19),
     status: 'published',
-    tiers: [tier('tier-lagos-general', 'General', 500000, 100, 40), tier('tier-lagos-vip', 'VIP', 1500000, 10, 10)],
+    tiers: [
+      tier('tier-afro-early', 'Early Bird', 500000, 60, 48),
+      tier('tier-afro-regular', 'Regular', 800000, 200, 162),
+      tier('tier-afro-vip', 'VIP Table', 2500000, 20, 20),
+    ],
   },
   {
-    id: 'evt-abuja-jazz',
-    title: 'Abuja Jazz Night',
+    id: 'evt-rooftop-jazz',
+    title: 'Rooftop Jazz and Suya',
+    city: 'Lagos',
+    venue: 'Skyline Terrace',
+    startsAt: startsInDays(6, 18),
+    status: 'published',
+    tiers: [tier('tier-jazz-regular', 'Regular', 800000, 80, 71)],
+  },
+  {
+    id: 'evt-comedy-cellar',
+    title: 'The Comedy Cellar',
+    city: 'Lagos',
+    venue: 'Cellar Hall',
+    startsAt: startsInDays(14, 18),
+    status: 'published',
+    tiers: [
+      tier('tier-comedy-regular', 'Regular', 350000, 150, 30),
+      tier('tier-comedy-front', 'Front row', 1000000, 10, 10),
+    ],
+  },
+  {
+    id: 'evt-countdown-gala',
+    title: 'New Year Countdown Gala',
+    city: 'Lagos',
+    venue: 'Marina Pavilion',
+    startsAt: startsInDays(19, 21),
+    status: 'published',
+    tiers: [tier('tier-gala-vip', 'VIP', 2500000, 100, 100)],
+  },
+  {
+    id: 'evt-builders-mixer',
+    title: 'Founders and Builders Mixer',
     city: 'Abuja',
-    venue: 'Transcorp Hilton',
-    startsAt: '2026-12-12T19:00:00Z',
+    venue: 'Hub 9',
+    startsAt: startsInDays(3, 9),
     status: 'published',
-    tiers: [tier('tier-jazz-standard', 'Standard', 800000, 200, 150), tier('tier-jazz-table', 'Table for four', 4000000, 20, 3)],
+    tiers: [tier('tier-mixer-free', 'Free entry', 0, 100, 20)],
   },
   {
-    id: 'evt-ibadan-food',
-    title: 'Ibadan Food Fair',
+    id: 'evt-highlife-brunch',
+    title: 'Highlife Brunch Sessions',
     city: 'Ibadan',
-    venue: 'Cultural Centre Mokola',
-    startsAt: '2026-12-19T10:00:00Z',
+    venue: 'Palm Court',
+    startsAt: startsInDays(21, 10),
     status: 'published',
-    tiers: [tier('tier-food-entry', 'Entry', 250000, 500, 120)],
-  },
-  {
-    id: 'evt-lagos-comedy',
-    title: 'Lagos Comedy Night',
-    city: 'Lagos',
-    venue: 'Muson Centre',
-    startsAt: '2026-12-26T18:30:00Z',
-    status: 'published',
-    tiers: [tier('tier-comedy-regular', 'Regular', 1000000, 2, 0), tier('tier-comedy-front', 'Front row', 2500000, 5, 3)],
-  },
-  {
-    id: 'evt-pharcyde-sold-out',
-    title: 'Sold Out Live Concert',
-    city: 'Port Harcourt',
-    venue: 'Hotel Presidential',
-    startsAt: '2027-01-09T20:00:00Z',
-    status: 'published',
-    tiers: [tier('tier-concert-ga', 'General admission', 1200000, 50, 50)],
+    tiers: [tier('tier-brunch-table', 'Brunch seat', 650000, 30, 5)],
   },
 ];

@@ -1,172 +1,375 @@
-import * as api from '../api.js';
-import { el, clear, formatMoney, formatDate, formatCountdown } from '../ui.js';
+// The event page: view an event, choose tickets, check out, pay.
+// This page only talks to api.js and ui.js. It never calls fetch.
 
-const page = document.querySelector('#page');
+import { getEvent, createBooking, pay, cardToToken, testCards } from '../api.js';
+import {
+  el, clear, formatDate, formatMoney, priceLabel, formatCountdown, totalSeatsLeft, seatsBadge, artClass, icon,
+} from '../ui.js';
+
+const MAX_PER_BOOKING = 10;
+const page = document.getElementById('page');
 const eventId = new URLSearchParams(location.search).get('id');
-let countdownTimer = null;
 
-function showError(message) {
+let currentEvent = null;
+let holdTimer = null;
+
+function stopTimer() {
+  if (holdTimer) clearInterval(holdTimer);
+  holdTimer = null;
+}
+
+function backLink() {
+  return el('a', { class: 'back-link', href: '/' }, [icon('back'), 'All events']);
+}
+
+function showMessage(title, text) {
+  stopTimer();
+  clear(page);
+  page.append(backLink(), el('div', { class: 'empty' }, [
+    el('h2', { text: title }),
+    el('p', { text }),
+    el('a', { class: 'btn btn-primary', href: '/', text: 'Browse events' }),
+  ]));
+}
+
+// ---- The page around the panel ----------------------------------------
+function renderEvent(event, panel) {
+  const left = totalSeatsLeft(event);
+  const badge = seatsBadge(left);
+  document.title = `${event.title} | Gatherly`;
   clear(page);
   page.append(
-    el('p', { role: 'alert', class: 'error', text: message }),
-    el('p', {}, [el('a', { href: '/', text: 'Back to all events' })]),
+    backLink(),
+    el('section', { class: `event-cover ${artClass(event.id)}` }, [
+      el('div', { class: 'event-cover-text' }, [
+        el('span', { class: `badge badge-${badge.tone}`, text: badge.text }),
+        el('h1', { text: event.title }),
+      ]),
+    ]),
+    el('div', { class: 'event-layout' }, [
+      el('div', { class: 'event-main' }, [
+        el('div', { class: 'info-grid' }, [
+          info('calendar', 'When', formatDate(event.startsAt)),
+          info('pin', 'Where', `${event.venue}, ${event.city}`),
+          info('ticket', 'From', priceLabel(Math.min(...event.tiers.map((t) => t.priceCents)))),
+        ]),
+        el('section', { class: 'note-box' }, [
+          el('h2', { text: 'How booking works' }),
+          el('ul', {}, [
+            el('li', { text: 'Pick one ticket type and how many you want. You can book up to 10 at a time.' }),
+            el('li', { text: 'Your seats are held while you pay, and a countdown shows how long you have.' }),
+            el('li', { text: 'Payments are simulated, so no real money moves.' }),
+          ]),
+        ]),
+      ]),
+      panel,
+    ]),
   );
 }
 
-async function showEvent(notice) {
-  clearInterval(countdownTimer);
-  clear(page);
-  page.append(el('p', { role: 'status', class: 'status', text: 'Loading…' }));
-  let event;
-  try {
-    event = await api.getEvent(eventId);
-  } catch (error) {
-    showError(error.code === 'NOT_FOUND' ? 'We could not find that event.' : `Could not load the event: ${error.message}`);
-    return;
-  }
-  document.title = `${event.title} | Event Ticketing`;
-  clear(page);
-  page.append(
-    el('h1', { text: event.title }),
-    el('p', { class: 'meta', text: `${event.city} · ${event.venue}` }),
-    el('p', { class: 'meta', text: formatDate(event.startsAt) }),
-    el('p', { role: 'alert', class: 'error', id: 'notice', text: notice ?? '' }),
-    el('h2', { text: 'Tickets' }),
-    el('ul', { class: 'tier-list' }, event.tiers.map((tier) => tierRow(event, tier))),
-    el('section', { id: 'checkout', 'aria-live': 'polite' }),
-  );
-}
-
-function tierRow(event, tier) {
-  const soldOut = tier.seatsLeft === 0;
-  const max = Math.min(10, tier.seatsLeft);
-  const inputId = `qty-${tier.id}`;
-  const message = el('p', { role: 'alert', class: 'error', text: '' });
-
-  const input = el('input', { id: inputId, name: 'quantity', type: 'number', min: 1, max, value: 1, disabled: soldOut });
-  const button = el('button', { type: 'submit', class: 'primary', disabled: soldOut, text: soldOut ? 'Sold out' : 'Book' });
-
-  const form = el('form', { class: 'tier-form' }, [
-    el('label', { for: inputId, text: 'Quantity' }),
-    input,
-    button,
+function info(iconName, label, value) {
+  return el('div', { class: 'info' }, [
+    el('span', { class: 'info-label' }, [icon(iconName, 14), label]),
+    el('span', { class: 'info-value', text: value }),
   ]);
+}
 
-  form.addEventListener('submit', async (submitEvent) => {
-    submitEvent.preventDefault();
-    const quantity = Number(input.value);
-    // Never trust the picker's max: people can type past it.
-    if (!Number.isInteger(quantity) || quantity < 1 || quantity > max) {
-      message.textContent = `Choose between 1 and ${max} tickets.`;
+function showPanel(panel) {
+  const old = page.querySelector('.panel');
+  old.replaceWith(panel);
+  const heading = panel.querySelector('h2');
+  if (heading) {
+    heading.setAttribute('tabindex', '-1');
+    heading.focus();
+  }
+}
+
+// ---- Step 1: choose tickets --------------------------------------------
+function buildTicketPanel(event) {
+  // One booking is for one tier, so choosing seats in one tier clears the others.
+  const rows = event.tiers.map((tier) => ({ tier, quantity: 0 }));
+  const errorBox = alertBox();
+  const totalEl = el('span', { class: 'summary-total', text: formatMoney(0) });
+  const countEl = el('span', { class: 'summary-label', text: 'No tickets yet' });
+  const bookButton = el('button', { type: 'button', class: 'btn btn-primary btn-block', text: 'Choose tickets', disabled: true });
+
+  for (const row of rows) buildTierRow(row);
+
+  function maxFor(row) {
+    return Math.min(MAX_PER_BOOKING, row.tier.seatsLeft);
+  }
+
+  function buildTierRow(row) {
+    const soldOut = row.tier.seatsLeft <= 0;
+    const badge = seatsBadge(row.tier.seatsLeft);
+    row.qtyEl = el('span', { class: 'qty', 'aria-live': 'polite', text: '0' });
+    row.minus = el('button', {
+      type: 'button', 'aria-label': `Fewer ${row.tier.name} tickets`, text: '−', disabled: true,
+      onclick: () => setQuantity(row, row.quantity - 1),
+    });
+    row.plus = el('button', {
+      type: 'button', 'aria-label': `More ${row.tier.name} tickets`, text: '+',
+      onclick: () => setQuantity(row, row.quantity + 1),
+    });
+    row.node = el('div', { class: `tier${soldOut ? ' is-soldout' : ''}` }, [
+      el('div', { class: 'tier-head' }, [
+        el('h3', { class: 'tier-name', text: row.tier.name }),
+        el('span', { class: 'tier-price', text: priceLabel(row.tier.priceCents) }),
+      ]),
+      el('div', { class: 'tier-foot' }, [
+        el('span', { class: `tier-left is-${badge.tone}`, text: badge.text }),
+        soldOut
+          ? el('button', { type: 'button', class: 'btn', text: 'Sold out', disabled: true, 'aria-label': `${row.tier.name} is sold out` })
+          : el('div', { class: 'stepper' }, [row.minus, row.qtyEl, row.plus]),
+      ]),
+    ]);
+  }
+
+  function setQuantity(row, quantity) {
+    errorBox.hide();
+    const next = Math.max(0, Math.min(maxFor(row), quantity));
+    for (const other of rows) {
+      if (other !== row) other.quantity = 0;
+    }
+    row.quantity = next;
+    refresh();
+  }
+
+  function refresh() {
+    let chosen = null;
+    for (const row of rows) {
+      if (row.tier.seatsLeft <= 0) continue;
+      row.qtyEl.textContent = String(row.quantity);
+      row.minus.disabled = row.quantity <= 0;
+      row.plus.disabled = row.quantity >= maxFor(row);
+      row.node.classList.toggle('is-selected', row.quantity > 0);
+      if (row.quantity > 0) chosen = row;
+    }
+    if (!chosen) {
+      totalEl.textContent = formatMoney(0);
+      countEl.textContent = 'No tickets yet';
+      bookButton.textContent = 'Choose tickets';
+      bookButton.disabled = true;
       return;
     }
-    message.textContent = '';
-    button.disabled = true;
+    totalEl.textContent = formatMoney(chosen.tier.priceCents * chosen.quantity);
+    countEl.textContent = `${chosen.quantity} × ${chosen.tier.name}`;
+    bookButton.textContent = 'Book tickets';
+    bookButton.disabled = false;
+  }
+
+  bookButton.addEventListener('click', async () => {
+    const chosen = rows.find((row) => row.quantity > 0);
+    if (!chosen) return;
+    errorBox.hide();
+    bookButton.disabled = true;
+    bookButton.textContent = 'Booking…';
     try {
-      const booking = await api.createBooking({ tierId: tier.id, quantity });
-      showCheckout(event, tier, booking);
+      const booking = await createBooking({ tierId: chosen.tier.id, quantity: chosen.quantity });
+      showPanel(buildCheckoutPanel(event, chosen.tier, booking));
     } catch (error) {
       if (error.code === 'SOLD_OUT') {
-        // The page was out of date. Reload so it shows the real numbers.
-        showEvent(`${error.message}. The page has been refreshed.`);
+        // Someone else took the seats first. Show fresh numbers and say why.
+        const message = `${error.message}. The seat numbers are now up to date.`;
+        try {
+          currentEvent = await getEvent(event.id);
+          const fresh = buildTicketPanel(currentEvent);
+          showPanel(fresh);
+          fresh.carryMessage(message);
+          return;
+        } catch {
+          errorBox.show(message);
+        }
       } else {
-        message.textContent = error.message;
-        button.disabled = false;
+        errorBox.show(`We could not book those tickets: ${error.message}`);
       }
+      refresh();
     }
   });
 
-  return el('li', { class: 'tier' }, [
-    el('div', { class: 'tier-info' }, [
-      el('h3', { text: tier.name }),
-      el('p', { class: 'price', text: formatMoney(tier.priceCents) }),
-      soldOut
-        ? el('p', { class: 'badge badge-soldout', text: 'Sold out' })
-        : el('p', { class: 'meta', text: `${tier.seatsLeft} seats left` }),
-    ]),
-    form,
-    message,
+  const panel = el('aside', { class: 'panel', 'aria-label': 'Tickets' }, [
+    el('h2', { text: 'Choose tickets' }),
+    ...rows.map((row) => row.node),
+    el('div', { class: 'summary' }, [countEl, totalEl]),
+    errorBox.node,
+    bookButton,
+    el('p', { class: 'panel-hint', text: 'One ticket type per booking, up to 10 tickets.' }),
   ]);
+  // When a sold-out answer rebuilds the panel it should still show the message.
+  panel.carryMessage = (text) => errorBox.show(text);
+  return panel;
 }
 
-function showCheckout(event, tier, booking) {
-  const checkout = document.querySelector('#checkout');
-  clear(checkout);
+function alertBox() {
+  const text = el('span');
+  const node = el('p', { class: 'alert', role: 'alert', hidden: true }, [icon('alert'), text]);
+  return {
+    node,
+    show(message) { text.textContent = message; node.hidden = false; },
+    hide() { node.hidden = true; text.textContent = ''; },
+  };
+}
 
-  const timer = el('p', { class: 'countdown', role: 'timer', text: '' });
-  const errorBox = el('p', { role: 'alert', class: 'error', text: '' });
-  const select = el('select', { id: 'card', name: 'card' }, [
-    el('option', { value: 'tok_success', text: 'Test card that works' }),
-    el('option', { value: 'tok_declined', text: 'Test card that is declined' }),
-  ]);
-  const payButton = el('button', { type: 'submit', class: 'primary', text: `Pay ${formatMoney(booking.amountCents)}` });
+// ---- Step 2: checkout with a countdown -------------------------------
+function buildCheckoutPanel(event, tier, booking) {
+  const errorBox = alertBox();
+  const timeEl = el('span', { class: 'hold-time', role: 'timer', 'aria-live': 'off', text: '10:00' });
+  const labelEl = el('span', { class: 'hold-label', text: 'Your seats are held for' });
+  const helpEl = el('p', { class: 'hold-help', text: 'If the time runs out, the booking is cancelled and the seats go back on sale.' });
+  const bar = el('progress', { max: '100', value: '100', 'aria-label': 'Time left to pay' });
+  const holdBox = el('div', { class: 'hold' }, [el('div', { class: 'hold-row' }, [labelEl, timeEl]), bar, helpEl]);
 
-  const form = el('form', { class: 'pay-form' }, [
-    el('label', { for: 'card', text: 'Payment method (test only, no real cards)' }),
-    select,
-    payButton,
-  ]);
+  const fields = {
+    number: field('card-number', 'Card number', { inputmode: 'numeric', autocomplete: 'cc-number', placeholder: '4242 4242 4242 4242' }, true),
+    name: field('card-name', 'Name on card', { autocomplete: 'cc-name' }, true),
+    expiry: field('card-expiry', 'Expiry (MM/YY)', { autocomplete: 'cc-exp', placeholder: 'MM/YY', maxlength: '5' }),
+    cvc: field('card-cvc', 'CVC', { inputmode: 'numeric', autocomplete: 'cc-csc', maxlength: '4', placeholder: '123' }),
+  };
+  const payButton = el('button', { type: 'submit', class: 'btn btn-primary btn-block', text: `Pay ${formatMoney(booking.amountCents)}` });
 
-  // Count down to a fixed time, so a sleeping tab still shows the right number.
-  const holdUntil = new Date(booking.holdUntil).getTime();
-  let expired = false;
-  function tick() {
-    const seconds = Math.ceil((holdUntil - Date.now()) / 1000);
-    if (seconds <= 0) {
-      expired = true;
-      clearInterval(countdownTimer);
-      timer.textContent = 'Your hold has ended.';
-      payButton.disabled = true;
-      errorBox.textContent = 'The seats are no longer held. Please start again.';
-      checkout.append(el('p', {}, [el('a', { href: `/event?id=${encodeURIComponent(event.id)}`, text: 'Start again' })]));
-      return;
-    }
-    timer.textContent = `Seats held for ${formatCountdown(seconds)}`;
+  function field(id, label, attrs, wide = false) {
+    const input = el('input', { id, name: id, type: 'text', required: true, ...attrs });
+    return { input, node: el('div', { class: `field${wide ? ' field-full' : ''}` }, [el('label', { for: id, text: label }), input]) };
   }
-  tick();
-  countdownTimer = setInterval(tick, 1000);
+
+  function fillTestCard(number) {
+    fields.number.input.value = number.replace(/(\d{4})(?=\d)/g, '$1 ');
+    fields.name.input.value ||= 'Test Attendee';
+    fields.expiry.input.value ||= '12/30';
+    fields.cvc.input.value ||= '123';
+    errorBox.hide();
+  }
+
+  function lockForm(locked) {
+    for (const { input } of Object.values(fields)) input.disabled = locked;
+    payButton.disabled = locked;
+  }
+
+  // The countdown. It follows the clock, so a sleeping tab does not cheat.
+  const endsAt = Date.parse(booking.holdUntil);
+  const totalSeconds = Math.max(1, Math.round((endsAt - Date.now()) / 1000));
+  function tick() {
+    const remaining = Math.ceil((endsAt - Date.now()) / 1000);
+    timeEl.textContent = formatCountdown(remaining);
+    bar.value = Math.max(0, Math.min(100, (remaining / totalSeconds) * 100));
+    if (remaining <= 0) {
+      stopTimer();
+      holdBox.classList.add('is-over');
+      labelEl.textContent = 'Time is up';
+      helpEl.textContent = 'Your seats were released. Go back to the event to choose tickets again.';
+      lockForm(true);
+      errorBox.show('The time to pay ran out, so this booking was cancelled.');
+      backButton.hidden = false;
+    }
+  }
+
+  const backButton = el('a', { class: 'btn btn-block', href: location.pathname + location.search, text: 'Back to the event', hidden: true });
+
+  const form = el('form', { novalidate: true, class: 'form-grid' }, [
+    el('h3', { class: 'field-full order-title', text: 'Pay with card' }),
+    fields.number.node,
+    fields.name.node,
+    fields.expiry.node,
+    fields.cvc.node,
+    el('div', { class: 'field-full test-cards' }, [
+      el('button', { type: 'button', class: 'btn', text: 'Fill a card that works', onclick: () => fillTestCard(testCards.pays) }),
+      el('button', { type: 'button', class: 'btn', text: 'Fill a card that is declined', onclick: () => fillTestCard(testCards.declined) }),
+    ]),
+    el('p', { class: 'field-full notice', text: 'This is a mock payment. Use the buttons above for test cards. No real money moves.' }),
+    el('div', { class: 'field-full' }, [errorBox.node]),
+    el('div', { class: 'field-full' }, [payButton]),
+  ]);
 
   form.addEventListener('submit', async (submitEvent) => {
     submitEvent.preventDefault();
-    if (expired) return;
-    errorBox.textContent = '';
-    payButton.disabled = true;
+    errorBox.hide();
+    for (const { input } of Object.values(fields)) input.removeAttribute('aria-invalid');
+
+    let token;
     try {
-      const paid = await api.pay(booking.reference, select.value);
-      clearInterval(countdownTimer);
-      showConfirmation(event, tier, paid);
+      token = cardToToken({
+        number: fields.number.input.value,
+        name: fields.name.input.value,
+        expiry: fields.expiry.input.value,
+        cvc: fields.cvc.input.value,
+      });
     } catch (error) {
-      errorBox.textContent =
-        error.code === 'PAYMENT_DECLINED' ? 'Your card was declined. You can try again.' : `Payment failed: ${error.message}`;
-      payButton.disabled = false; // the booking stays pending, so the user can retry
+      errorBox.show(error.message);
+      const target = { number: fields.number, name: fields.name, expiry: fields.expiry, cvc: fields.cvc };
+      const wrong = /number/i.test(error.message) ? target.number : /name/i.test(error.message) ? target.name : /expiry/i.test(error.message) ? target.expiry : target.cvc;
+      wrong.input.setAttribute('aria-invalid', 'true');
+      wrong.input.focus();
+      return;
+    }
+
+    payButton.disabled = true;
+    payButton.textContent = 'Paying…';
+    try {
+      const paid = await pay(booking.reference, token);
+      stopTimer();
+      showPanel(buildPaidPanel(event, tier, paid));
+    } catch (error) {
+      // A declined card keeps the booking pending, so the person can try again.
+      payButton.disabled = false;
+      payButton.textContent = `Pay ${formatMoney(booking.amountCents)}`;
+      errorBox.show(error.code === 'PAYMENT_DECLINED'
+        ? 'Your card was declined. You can try again with another card.'
+        : `Payment failed: ${error.message}`);
+      fields.number.input.setAttribute('aria-invalid', 'true');
+      fields.number.input.focus();
     }
   });
 
-  checkout.append(
+  const panel = el('section', { class: 'panel', 'aria-label': 'Checkout' }, [
     el('h2', { text: 'Checkout' }),
-    el('p', { text: `${booking.quantity} × ${tier.name} for ${event.title}` }),
-    el('p', { class: 'price', text: `Total ${formatMoney(booking.amountCents)}` }),
-    el('p', { class: 'meta', text: `Booking reference ${booking.reference}` }),
-    timer,
+    holdBox,
+    el('div', { class: 'order' }, [
+      el('span', { class: 'order-title', text: event.title }),
+      el('div', { class: 'order-line' }, [el('span', { text: `${booking.quantity} × ${tier.name}` }), el('span', { text: formatMoney(tier.priceCents) + ' each' })]),
+      el('div', { class: 'order-line order-total' }, [el('span', { text: 'Total' }), el('span', { text: formatMoney(booking.amountCents) })]),
+    ]),
     form,
-    errorBox,
-  );
-  checkout.scrollIntoView({ behavior: 'smooth' });
+    backButton,
+  ]);
+
+  stopTimer();
+  tick();
+  holdTimer = setInterval(tick, 1000);
+  return panel;
 }
 
-function showConfirmation(event, tier, booking) {
-  clear(page);
-  page.append(
-    el('h1', { text: 'You are booked' }),
-    el('p', { text: `${booking.quantity} × ${tier.name} for ${event.title}` }),
-    el('p', { class: 'price', text: `Paid ${formatMoney(booking.amountCents)}` }),
-    el('p', { text: `Reference: ${booking.reference}` }),
-    el('p', {}, [el('a', { href: '/', text: 'Back to all events' })]),
-  );
+// ---- Step 3: paid ------------------------------------------------------
+function buildPaidPanel(event, tier, booking) {
+  return el('section', { class: 'panel', 'aria-label': 'Booking confirmed' }, [
+    el('div', { class: 'done' }, [
+      el('span', { class: 'done-mark' }, [icon('check', 32)]),
+      el('h2', { text: "You're booked" }),
+      el('p', { text: 'Your payment went through. Keep this reference.' }),
+      el('span', { class: 'reference', text: booking.reference }),
+    ]),
+    el('div', { class: 'order' }, [
+      el('span', { class: 'order-title', text: event.title }),
+      el('div', { class: 'order-line' }, [el('span', { text: formatDate(event.startsAt) })]),
+      el('div', { class: 'order-line' }, [el('span', { text: `${booking.quantity} × ${tier.name}` }), el('span', { text: 'Paid' })]),
+      el('div', { class: 'order-line order-total' }, [el('span', { text: 'Total' }), el('span', { text: formatMoney(booking.amountCents) })]),
+    ]),
+    el('a', { class: 'btn btn-primary btn-block', href: '/', text: 'Browse more events' }),
+  ]);
 }
 
-if (!eventId) {
-  showError('No event was chosen.');
-} else {
-  showEvent();
+// ---- Start ---------------------------------------------------------------
+async function start() {
+  if (!eventId) {
+    showMessage('No event chosen', 'Pick an event from the list.');
+    return;
+  }
+  try {
+    currentEvent = await getEvent(eventId);
+    renderEvent(currentEvent, buildTicketPanel(currentEvent));
+  } catch (error) {
+    if (error.code === 'NOT_FOUND') showMessage('We could not find that event', 'It may have been unpublished.');
+    else showMessage('We could not load the event', 'Check your connection and try again.');
+  }
 }
+
+start();

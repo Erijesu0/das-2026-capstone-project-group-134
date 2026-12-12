@@ -3,44 +3,81 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Event Ticketing</title>
+    <title>Gatherly | Event Ticketing</title>
     <link rel="stylesheet" href="/css/styles.css">
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/">Event Ticketing</a>
-      <a href="/docs">API docs</a>
-    </header>
-    <main>
-      <h1>Find an event</h1>
+    <a class="skip-link" href="#results">Skip to events</a>
 
-      <form id="filters" class="filters">
-        <div class="field">
-          <label for="q">Search events</label>
-          <input id="q" name="q" type="search" placeholder="Title or venue">
+    <header class="site-header">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M3 9a2 2 0 0 0 0 6v3h18v-3a2 2 0 0 1 0-6V6H3z"/><path d="M13 6v12"/></svg>
+        </span>
+        <span class="brand-name">Gatherly</span>
+      </a>
+      <nav aria-label="Main">
+        <a href="/" aria-current="page">Browse events</a>
+        <a href="/docs">API docs</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="eyebrow">Event Ticketing</p>
+          <h1 id="page-title">Find your next night out.</h1>
+          <p class="lead">Browse events, pick your seats and pay in a minute. Payments are simulated, so no real money moves.</p>
+        </div>
+        <div class="hero-art" aria-hidden="true">
+          <div class="hero-card art-1"></div>
+          <div class="hero-card art-2"></div>
+          <div class="hero-card art-4"></div>
+        </div>
+      </section>
+
+      <form id="filters" class="filters" aria-label="Search and filter events" novalidate>
+        <div class="field field-wide">
+          <label for="q">Search</label>
+          <input id="q" name="q" type="search" placeholder="Event name or venue" autocomplete="off">
         </div>
         <div class="field">
           <label for="city">City</label>
           <select id="city" name="city"><option value="">All cities</option></select>
         </div>
         <div class="field">
-          <label for="maxPrice">Maximum price (₦)</label>
-          <input id="maxPrice" name="maxPrice" type="number" min="0" step="100" inputmode="numeric">
+          <label for="maxPrice">Max price (₦)</label>
+          <input id="maxPrice" name="maxPrice" type="number" min="0" step="100" inputmode="numeric" placeholder="Any">
         </div>
         <div class="field">
           <label for="sort">Sort by</label>
           <select id="sort" name="sort">
-            <option value="date">Date</option>
-            <option value="price">Price</option>
-            <option value="availability">Availability</option>
+            <option value="date">Soonest first</option>
+            <option value="price">Cheapest first</option>
+            <option value="availability">Most seats left</option>
           </select>
         </div>
-        <button type="submit" class="primary">Apply</button>
+        <label class="check" for="onlyAvailable">
+          <input id="onlyAvailable" name="onlyAvailable" type="checkbox">
+          <span>Hide sold-out events</span>
+        </label>
+        <button type="submit" class="btn btn-primary">Search</button>
       </form>
 
-      <p id="status" role="status" class="status"></p>
-      <ul id="events" class="event-list"></ul>
+      <section id="results" class="results" aria-labelledby="results-title">
+        <div class="results-head">
+          <h2 id="results-title">Coming up</h2>
+          <p id="status" class="status" role="status"></p>
+        </div>
+        <ul id="events" class="grid"></ul>
+      </section>
     </main>
+
+    <footer class="site-footer">
+      <span>Event Ticketing capstone, Group 134.</span>
+      <span>Sample data only. Payments are simulated.</span>
+    </footer>
+
     <script type="module" src="/js/pages/home.js"></script>
   </body>
 </html>

@@ -67,6 +67,28 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **What came back:** Steps to run npm run oversell, the S08 tests that cover it, and an explanation of read-check-write versus one atomic statement.
 - **What was wrong (or "nothing"):** Nothing was wrong with the steps. I ran npm run oversell myself. Before the fix (the Build 4 way) 50 of 50 bookings succeeded and the database held 59 bookings for 10 seats. After the fix, 1 succeeded and 49 were refused with SOLD_OUT, leaving 10 bookings for 10 seats. The "sold" column said 10 of 10 in both runs, so it hides the bug; only counting the rows in bookings shows the overselling. The fix works because the database checks and updates in one statement, so only the request that changed a row gets the seat.
 
+## Build 6: Plain HTML/CSS/JS frontend on mock data
+
+**What I asked the AI to do:** Build the frontend with plain HTML, CSS and JavaScript (ES modules, no framework) using the Gatherly design we drafted earlier. The brief was an event list with search, city, max-price and sort filters, an event page with ticket tiers, a booking step, a checkout with a countdown, and mock data only. All data access had to go through one file, `api.js`.
+
+**What the AI produced:** Eight files in `public/`: `index.html`, `event.html`, `css/styles.css`, `js/api.js`, `js/mockData.js`, `js/ui.js`, `js/pages/home.js` and `js/pages/event.js`.
+
+**What I checked myself:**
+
+- Ran `npm start` and opened http://localhost:3000. The six mock events showed with the Gatherly styling.
+- Searched for "jollof", which matches nothing. The page showed "No events found" instead of breaking.
+- Opened an event and picked tickets. The sold-out tier was marked and its button was disabled.
+- Tried the declined test card and confirmed the error message appears and I can try again.
+- Ran `npm test` and confirmed all tests still pass.
+
+**What went wrong:** I first opened the pages with VS Code Live Server at 127.0.0.1:5500. They showed as plain unstyled text and "Loading the event..." never finished. The pages load files with root paths like `/css/styles.css`, which only work when `public/` is the site root. Running the project's own server with `npm start` fixed it.
+
+**What I learned:**
+
+- Why `api.js` is the only file that fetches data. In Build 7 we can swap mock data for real `fetch` calls without touching the pages.
+- Why the page uses `textContent` and no inline styles or scripts. The Build 9 security headers (CSP) would block inline styles and scripts.
+- Prices are stored as whole cents, which avoids rounding errors, and are formatted as naira only when shown.
+
 ## Build 8
 
 ### Prompt 1: refunds, expiry and the waitlist, backend only (docs/build-8.md)
