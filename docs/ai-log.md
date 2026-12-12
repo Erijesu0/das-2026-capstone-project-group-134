@@ -61,6 +61,12 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - **Why a lock variable or a second check does not work:** A second check reads the same stale number, because every request can read before any of them writes; checking twice only makes the gap smaller, not gone. A lock variable lives in one Node process, so a second server process (or a script writing to the same database) never sees it, and a forgotten unlock after an error blocks every later booking.
 - **What was wrong (or "nothing"):** If saving the booking failed after the seat was taken, the seat stayed taken forever; added a `releaseSeats` in a `catch`. I checked that the test fails without the fix by putting the Build 4 lines back: all 4 oversell tests failed, then passed again with the fix. Known gap for Build 8: two cancel requests at the same moment could both pass the status check (refunds must release seats exactly once).
 
+### Prompt 3: group review of Build 5 (docs/build-5.md)
+
+- **What I asked:** How to run and verify the Build 5 overselling demo, and why the atomic UPDATE fixes it.
+- **What came back:** Steps to run npm run oversell, the S08 tests that cover it, and an explanation of read-check-write versus one atomic statement.
+- **What was wrong (or "nothing"):** Nothing was wrong with the steps. I ran npm run oversell myself. Before the fix (the Build 4 way) 50 of 50 bookings succeeded and the database held 59 bookings for 10 seats. After the fix, 1 succeeded and 49 were refused with SOLD_OUT, leaving 10 bookings for 10 seats. The "sold" column said 10 of 10 in both runs, so it hides the bug; only counting the rows in bookings shows the overselling. The fix works because the database checks and updates in one statement, so only the request that changed a row gets the seat.
+
 ## Build 8
 
 ### Prompt 1: refunds, expiry and the waitlist, backend only (docs/build-8.md)
