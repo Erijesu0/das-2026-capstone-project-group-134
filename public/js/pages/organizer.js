@@ -4,7 +4,9 @@
 // Hiding this page from other roles is politeness. The real checks are on the
 // server: only an organizer can create, and only the owner can change an event.
 
-import { createEvent, addTier, publishEvent, unpublishEvent, listMyEvents } from '../api.js';
+import {
+  createEvent, addTier, publishEvent, unpublishEvent, listMyEvents, listEventStaff, assignStaff,
+} from '../api.js';
 import {
   el, clear, formatDate, formatMoney, priceLabel, artClass, icon, friendlyError, nairaToCents,
 } from '../ui.js';
@@ -139,6 +141,7 @@ function eventCard(event) {
     } else if (event.tiers.length === 0) {
       actionRow.append(el('span', { class: 'panel-hint', text: 'Add a ticket tier to publish.' }));
     }
+    actionRow.append(staffToggle);
   }
 
   async function togglePublish() {
@@ -203,6 +206,84 @@ function eventCard(event) {
     }
   });
 
+  // Door staff. Loaded only when the organizer opens this section, so a long
+  // list of events does not send a request per event.
+  const staffList = el('ul', { class: 'staff-list' });
+  const staffNote = errorBox();
+  const staffEmail = field(`staff-email-${event.id}`, 'Staff email', { type: 'email', autocomplete: 'off', placeholder: 'sam@example.com' });
+  const assignButton = el('button', { type: 'submit', class: 'btn', text: 'Assign' });
+  const staffForm = el('form', { class: 'staff-form', novalidate: true }, [staffEmail.node, assignButton]);
+  const staffBox = el('div', { class: 'staff-box', hidden: true }, [
+    el('h4', { class: 'staff-title', text: 'Door staff' }),
+    el('p', { class: 'panel-hint', text: 'Staff sign up with a Staff account first. They can check people in only at events you assign them to.' }),
+    staffList,
+    staffForm,
+    staffNote.node,
+  ]);
+  let staffLoaded = false;
+
+  function renderStaff(people) {
+    clear(staffList);
+    if (people.length === 0) staffList.append(el('li', { class: 'tier-empty', text: 'No staff assigned yet.' }));
+    for (const person of people) {
+      staffList.append(el('li', { class: 'tier-item' }, [
+        el('span', { class: 'tier-item-name', text: person.name }),
+        el('span', { class: 'tier-item-sold', text: person.email }),
+      ]));
+    }
+  }
+
+  const staffToggle = el('button', { type: 'button', class: 'btn', text: 'Door staff', onclick: toggleStaff });
+  async function toggleStaff() {
+    staffNote.hide();
+    if (!staffBox.hidden) {
+      staffBox.hidden = true;
+      return;
+    }
+    staffBox.hidden = false;
+    if (staffLoaded) return;
+    staffToggle.disabled = true;
+    try {
+      const { staff } = await listEventStaff(event.id);
+      renderStaff(staff);
+      staffLoaded = true;
+    } catch (error) {
+      staffBox.hidden = true;
+      note.show(friendlyError(error));
+    } finally {
+      staffToggle.disabled = false;
+    }
+  }
+
+  staffForm.addEventListener('submit', async (submitEvent) => {
+    submitEvent.preventDefault();
+    staffNote.hide();
+    staffEmail.input.removeAttribute('aria-invalid');
+    const email = staffEmail.input.value.trim();
+    if (!email.includes('@')) {
+      staffNote.show('Enter the email the staff member signed up with.');
+      staffEmail.input.setAttribute('aria-invalid', 'true');
+      staffEmail.input.focus();
+      return;
+    }
+    assignButton.disabled = true;
+    assignButton.textContent = 'Assigning…';
+    try {
+      await assignStaff(event.id, email);
+      const { staff } = await listEventStaff(event.id);
+      renderStaff(staff);
+      staffLoaded = true;
+      staffForm.reset();
+    } catch (error) {
+      staffNote.show(error.code === 'NOT_FOUND'
+        ? 'No staff account has that email. They need to sign up as Staff first.'
+        : friendlyError(error));
+    } finally {
+      assignButton.disabled = false;
+      assignButton.textContent = 'Assign';
+    }
+  });
+
   const sold = el('span');
   function updateSummary() {
     const capacity = event.tiers.reduce((sum, tier) => sum + tier.capacity, 0);
@@ -224,6 +305,7 @@ function eventCard(event) {
       tierForm,
       note.node,
       actionRow,
+      staffBox,
     ]),
   ]);
 

@@ -89,6 +89,28 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
 - Why the page uses `textContent` and no inline styles or scripts. The Build 9 security headers (CSP) would block inline styles and scripts.
 - Prices are stored as whole cents, which avoids rounding errors, and are formatted as naira only when shown.
 
+## Build 7: Login, roles and a connected app
+
+**What I asked the AI to do:** Connect the website to the real API: signup and login, three roles, and new pages for login, my tickets and the organizer dashboard. The password hashing, tokens and role checks were already in the repo, so the work was the browser side.
+
+**What the AI produced:** A real `api.js` using fetch, `session.js` and `nav.js`, and the pages `login.html`, `tickets.html` and `organizer.html`. It also added a test file that checks the website files follow our rules.
+
+**What I checked myself:**
+
+- Signed up as an organizer, created an event, added tiers and published it.
+- Signed up as an attendee, booked, paid, and saw the booking on My tickets.
+- Ran `npm test` and confirmed it passes.
+
+**What went wrong / what I noticed:**
+
+- Nothing wennt wrong when I ran it.
+
+**What I learned:**
+
+- Authentication means "who are you" (the signed token). Authorization means "what may you do" (role and ownership). The server checks both on every request. Hiding a button in the page is not security.
+- A wrong password and an unknown email give the same message, so nobody can use the form to find out who has an account.
+- The token is kept in localStorage, so a script injected into the page could read it. This is why we use `textContent` and the strict CSP.
+
 ## Build 8
 
 ### Prompt 1: refunds, expiry and the waitlist, backend only (docs/build-8.md)
@@ -143,3 +165,16 @@ Every time you give an AI tool a significant prompt, add an entry. Three lines e
   - The React app (`event-ui`) reads `{ bookings }` and `{ events }`. Those keys still work, but without a `limit` it now gets only the first 20. It needs its own paging, which I did not change because it is a teammate's folder.
   - The Events page in the sample frontend asked for 50 and had no Next button, so it said "Showing 50 of 1851" and stopped. I added Previous and Next.
 - **Rules I was unsure about:** the default page size (20) and the maximum (100) were taken from the existing events search, not from the instructions.
+
+## Build 7: Login, roles and a connected app
+
+- **Asked:** connect the website to the real API (signup, login, roles, My tickets, organizer page).
+- **Checked:** signed up as organizer and attendee, booked, paid, and tried to read another person's booking (refused). Ran `npm test`.
+- **Learned:** authentication is who you are, authorization is what you may do, and the server checks both. The token is in localStorage, so `textContent` and the strict CSP matter.
+
+### Build 8 and 9, browser screens (added by group leader)
+
+- **Asked:** the pages the backend needed: waitlist with offer countdown, QR ticket, staff check-in, staff assignment.
+- **What went wrong:** the tutor's `qr.js` was not in the repo, so we vendored an MIT QR library. All the AI's tests passed while the page showed a stray "null" under the list, because DOM `append(null)` prints the text. I only saw it by looking at a screenshot.
+- **Checked:** decoded the QR picture back to the exact code, scanned twice (second refused), edited and cancelled codes refused.
+- **Not tested:** the camera scanner, which needs a real camera.

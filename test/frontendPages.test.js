@@ -21,7 +21,9 @@ function filesUnder(directory, extension) {
   });
 }
 
-const scripts = filesUnder(join(PUBLIC, 'js'), '.js');
+// qr.js is vendored third-party code, treated as a black box (the brief says so). The
+// rules below are for OUR code, and a separate test makes sure only qrImage.js uses it.
+const scripts = filesUnder(join(PUBLIC, 'js'), '.js').filter((path) => !path.endsWith(join('js', 'qr.js')));
 // docs.html is the API reference page. It is not ours and has its own, looser policy.
 const pages = readdirSync(PUBLIC).filter((name) => name.endsWith('.html') && name !== 'docs.html');
 const read = (path) => readFileSync(path, 'utf8');
@@ -30,7 +32,7 @@ const code = (path) => read(path).replace(/^\s*\/\/.*$/gm, '');
 
 describe('the website files', () => {
   it('has the pages Build 7 asks for', () => {
-    for (const name of ['index.html', 'event.html', 'login.html', 'tickets.html', 'organizer.html']) {
+    for (const name of ['index.html', 'event.html', 'login.html', 'tickets.html', 'organizer.html', 'checkin.html']) {
       assert.ok(pages.includes(name), `${name} is missing`);
     }
   });
@@ -66,6 +68,20 @@ describe('the website files', () => {
     }
     for (const path of scripts) {
       assert.doesNotMatch(read(path), /\.style\.|setAttribute\(\s*['"]style['"]/, `${path} sets an inline style`);
+    }
+  });
+
+  it('keeps the vendored QR library behind one small file', () => {
+    const users = filesUnder(join(PUBLIC, 'js'), '.js').filter((path) => /from\s+['"][^'"]*\/qr\.js['"]|from\s+['"]\.\/qr\.js['"]/.test(read(path)));
+    assert.deepEqual(users.map((path) => path.split('/').pop()), ['qrImage.js']);
+    assert.match(read(join(PUBLIC, 'js', 'qr.js')), /MIT/, 'keep the license notice');
+  });
+
+  it('never puts the ticket code anywhere but the screen', () => {
+    // A ticket code is as good as a ticket. It must not be stored in the browser or put in an address.
+    for (const name of ['tickets.js', 'checkin.js']) {
+      const text = code(join(PUBLIC, 'js', 'pages', name));
+      assert.doesNotMatch(text, /localStorage|sessionStorage|location\.(href|search)\s*=\s*[^;]*token/i, `${name} must not store or redirect with a ticket code`);
     }
   });
 

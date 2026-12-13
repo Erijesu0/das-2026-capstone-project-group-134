@@ -359,3 +359,67 @@ main { max-width: 1280px; margin: 0 auto; padding: 0 16px 48px; }
   .create-card { flex: 0 0 380px; position: sticky; top: 16px; }
   .org-events { flex: 1; }
 }
+
+/* ---- Build 8 and 9: waitlist, QR ticket, staff, check-in ---- */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.btn-small { min-height: 40px; padding: 8px 16px; font-size: 15px; }
+.section-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.list-page section + section { margin-top: 36px; }
+.list-page .page-title { margin-bottom: 14px; }
+
+/* Waitlist on a sold-out tier */
+.waitlist-box { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.waitlist-help { color: var(--muted); font-size: 14px; }
+.waitlist { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.waitlist-label { font-weight: 700; font-size: 14px; }
+.waitlist-note { background: var(--green-tint); color: var(--green-ink); border-radius: 14px; padding: 10px 14px; font-weight: 600; font-size: 15px; }
+.waitlist-note a { color: inherit; text-decoration: underline; }
+
+/* The QR ticket */
+.ticket-box { margin-top: 10px; }
+.ticket { display: flex; flex-direction: column; align-items: center; gap: 16px; background: #faf7f1; border: 1px dashed var(--line); border-radius: 20px; padding: 18px; }
+.qr { width: min(260px, 100%); height: auto; aspect-ratio: 1; background: #fff; border-radius: 12px; border: 1px solid var(--line); }
+.ticket-info { display: flex; flex-direction: column; gap: 10px; min-width: 0; width: 100%; }
+.ticket-help { font-size: 14px; color: var(--muted); }
+.token { display: block; font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; font-size: 12px; line-height: 1.4; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; overflow-wrap: anywhere; word-break: break-all; user-select: all; }
+.ticket-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.copy-note { font-size: 14px; font-weight: 600; color: var(--green-ink); }
+
+/* Door staff on the organizer page */
+.staff-box { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.staff-title { font-size: 18px; font-weight: 800; }
+.staff-list { display: flex; flex-direction: column; gap: 6px; }
+.staff-form { display: flex; flex-direction: column; gap: 10px; }
+.staff-form .field input { height: 48px; }
+
+/* Check-in page */
+.checkin-layout { display: flex; flex-direction: column; gap: 24px; margin-top: 16px; max-width: 980px; }
+.checkin-layout .card-panel { gap: 16px; }
+.checkin-side { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+#scan-event, #scan-code { height: 52px; font-size: 17px; }
+.scan-tools { display: flex; flex-wrap: wrap; gap: 10px; }
+.scan-video { width: 100%; max-height: 320px; background: #000; border-radius: 18px; object-fit: cover; }
+.scan-result { display: flex; gap: 16px; align-items: flex-start; border-radius: 24px; padding: 22px; border: 2px solid var(--line); background: var(--card); }
+.scan-result.is-ok { background: var(--green-tint); border-color: #55b682; color: var(--green-ink); }
+.scan-result.is-bad { background: var(--red-tint); border-color: var(--red); color: #7a1f10; }
+.scan-result.is-warn { background: #fff4dc; border-color: #e0a526; color: #6a4300; }
+.scan-mark { flex: none; display: inline-flex; width: 48px; height: 48px; border-radius: 999px; background: #fff; align-items: center; justify-content: center; }
+.scan-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
+.scan-text { font-size: 18px; font-weight: 600; margin-top: 2px; }
+.scan-detail { margin-top: 6px; font-size: 15px; opacity: 0.85; }
+.recent-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.recent-item { display: flex; gap: 12px; align-items: baseline; background: var(--card); border: 1px solid var(--line); border-left-width: 6px; border-radius: 12px; padding: 8px 12px; font-weight: 600; font-size: 15px; }
+.recent-item.is-ok { border-left-color: #2e9e63; }
+.recent-item.is-bad { border-left-color: var(--red); }
+.recent-time { font-family: ui-monospace, Consolas, monospace; font-size: 13px; color: var(--muted); }
+
+@media (min-width: 640px) {
+  .ticket { flex-direction: row; align-items: center; }
+  .staff-form { flex-direction: row; align-items: end; }
+  .staff-form .field { flex: 1; }
+}
+@media (min-width: 1000px) {
+  .checkin-layout { flex-direction: row; align-items: flex-start; }
+  .checkin-layout .card-panel { flex: 0 0 420px; }
+  .checkin-side { flex: 1; }
+}

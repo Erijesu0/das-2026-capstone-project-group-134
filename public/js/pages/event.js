@@ -4,7 +4,7 @@
 // Build 7: the data is real. Booking needs an attendee account, so a visitor is
 // sent to log in first and brought back here afterwards.
 
-import { getEvent, getBooking, createBooking, pay, cardToToken, testCards } from '../api.js';
+import { getEvent, getBooking, createBooking, pay, cardToToken, testCards, joinWaitlist } from '../api.js';
 import {
   el, clear, formatDate, formatMoney, priceLabel, formatCountdown, totalSeatsLeft, lowestPriceCents,
   seatsBadge, artClass, icon, friendlyError,
@@ -154,10 +154,87 @@ function buildTicketPanel(event) {
       ]),
       el('div', { class: 'tier-foot' }, [
         el('span', { class: `tier-left is-${badge.tone}`, text: badge.text }),
-        soldOut
-          ? el('button', { type: 'button', class: 'btn', text: 'Sold out', disabled: true, 'aria-label': `${row.tier.name} is sold out` })
-          : el('div', { class: 'stepper' }, [row.minus, row.qtyEl, row.plus]),
+        soldOut ? null : el('div', { class: 'stepper' }, [row.minus, row.qtyEl, row.plus]),
       ]),
+      // A sold-out tier cannot be booked, but the person can join the line.
+      soldOut ? waitlistBlock(row.tier) : null,
+    ]);
+  }
+
+  // Join the waitlist for a sold-out tier. When seats free up, the first person
+  // in line is offered them. The offer shows up on the My tickets page.
+  function waitlistBlock(tier) {
+    let quantity = 1;
+    const most = Math.max(1, Math.min(MAX_PER_BOOKING, tier.capacity));
+    const qtyEl = el('span', { class: 'qty', 'aria-live': 'polite', text: '1' });
+    const minus = el('button', {
+      type: 'button', 'aria-label': `Fewer ${tier.name} tickets for the waitlist`, text: '−', disabled: true,
+      onclick: () => setWaitQuantity(quantity - 1),
+    });
+    const plus = el('button', {
+      type: 'button', 'aria-label': `More ${tier.name} tickets for the waitlist`, text: '+', disabled: most <= 1,
+      onclick: () => setWaitQuantity(quantity + 1),
+    });
+    const joinButton = el('button', { type: 'button', class: 'btn btn-small', text: 'Join waitlist', disabled: Boolean(block), onclick: join });
+    const note = el('p', { class: 'waitlist-note', role: 'status', hidden: true });
+    const controls = el('div', { class: 'waitlist' }, [
+      el('span', { class: 'waitlist-label', text: 'Tickets' }),
+      el('div', { class: 'stepper' }, [minus, qtyEl, plus]),
+      joinButton,
+    ]);
+
+    function setWaitQuantity(next) {
+      quantity = Math.max(1, Math.min(most, next));
+      qtyEl.textContent = String(quantity);
+      minus.disabled = quantity <= 1;
+      plus.disabled = quantity >= most;
+    }
+
+    function showNote(text, withLink = false) {
+      note.replaceChildren(text, ...(withLink ? [' ', el('a', { href: '/tickets.html#waitlist', text: 'See my waitlist' })] : []));
+      note.hidden = false;
+    }
+
+    async function join() {
+      if (!user) {
+        goToLogin();
+        return;
+      }
+      joinButton.disabled = true;
+      joinButton.textContent = 'Joining…';
+      note.hidden = true;
+      try {
+        await joinWaitlist({ tierId: tier.id, quantity });
+        controls.hidden = true;
+        showNote(`You are on the waitlist for ${quantity} × ${tier.name}. If seats free up, we will offer them to you for a limited time.`, true);
+      } catch (error) {
+        joinButton.disabled = false;
+        joinButton.textContent = 'Join waitlist';
+        if (error.code === 'UNAUTHENTICATED') {
+          goToLogin();
+        } else if (error.code === 'ALREADY_ON_WAITLIST') {
+          controls.hidden = true;
+          showNote('You are already on the waitlist for this tier.', true);
+        } else if (error.code === 'NOT_SOLD_OUT') {
+          // Seats appeared while we were looking. Show fresh numbers so they can book.
+          try {
+            currentEvent = await getEvent(event.id);
+            const fresh = buildTicketPanel(currentEvent);
+            showPanel(fresh);
+            fresh.carryMessage('Seats just became available, so you can book them now.');
+          } catch {
+            showNote('Seats are available now. Reload the page to book them.');
+          }
+        } else {
+          showNote(friendlyError(error));
+        }
+      }
+    }
+
+    return el('div', { class: 'waitlist-box' }, [
+      el('p', { class: 'waitlist-help', text: 'Sold out. Join the waitlist and we will offer you seats if some come free.' }),
+      controls,
+      note,
     ]);
   }
 
