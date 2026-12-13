@@ -4,7 +4,7 @@
 import { el, clear } from './ui.js';
 import { currentUser, clearSession } from './session.js';
 
-// current: 'browse', 'tickets', 'organizer' or 'login'
+// current: 'browse', 'tickets', 'organizer', 'checkin' or 'login'
 export function renderNav(current) {
   const nav = document.getElementById('nav');
   if (!nav) return;
@@ -16,6 +16,7 @@ export function renderNav(current) {
   nav.append(link('browse', '/', 'Browse events'));
   if (user?.role === 'attendee') nav.append(link('tickets', '/tickets.html', 'My tickets'));
   if (user?.role === 'organizer') nav.append(link('organizer', '/organizer.html', 'My events'));
+  if (user?.role === 'staff') nav.append(link('checkin', '/checkin.html', 'Check-in'));
 
   if (user) {
     nav.append(

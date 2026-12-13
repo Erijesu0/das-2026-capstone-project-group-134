@@ -18,7 +18,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ROLES = [
   { value: 'attendee', title: 'Attendee', text: 'Browse events, book and pay.' },
   { value: 'organizer', title: 'Organizer', text: 'Create events and sell tickets.' },
-  { value: 'staff', title: 'Staff', text: 'Check people in. The check-in screen comes in a later build.' },
+  { value: 'staff', title: 'Staff', text: 'Check people in at the door. An organizer assigns you to an event.' },
 ];
 
 let mode = 'login';   // 'login' or 'signup'

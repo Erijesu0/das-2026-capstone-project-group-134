@@ -92,12 +92,29 @@ export const pay = (reference, paymentToken) => post(`/api/bookings/${encodeURIC
 export const previewRefund = (reference) => get(`/api/bookings/${encodeURIComponent(reference)}/refund`);
 export const cancelBooking = (reference) => post(`/api/bookings/${encodeURIComponent(reference)}/cancel`);
 
+// The signed code to show as a QR picture. Only for a paid booking of the caller.
+export const getTicket = (reference) => get(`/api/bookings/${encodeURIComponent(reference)}/ticket`);
+
+// ---- Waitlist (attendee) ------------------------------------------------------
+// A sold-out tier: join the line. When seats free up, the first person in line is
+// offered them for a limited time (offerExpiresAt). Accepting an offer makes an
+// ordinary unpaid booking, which is then paid for as usual.
+export const joinWaitlist = ({ tierId, quantity }) => post('/api/waitlist', { tierId, quantity });
+export const listMyWaitlist = ({ limit = 20, offset = 0 } = {}) => get(`/api/waitlist${query({ limit, offset })}`);
+export const acceptOffer = (entryId) => post(`/api/waitlist/${encodeURIComponent(entryId)}/accept`);
+
+// ---- Staff and check-in ------------------------------------------------------
+export const listMyAssignments = () => get('/api/my/assignments');
+export const checkIn = ({ token, eventId }) => post('/api/checkin', { token, eventId });
+
 // ---- Organizer --------------------------------------------------------------
 export const createEvent = ({ title, city, venue, startsAt }) => post('/api/events', { title, city, venue, startsAt });
 export const addTier = (eventId, { name, priceCents, capacity }) => post(`/api/events/${encodeURIComponent(eventId)}/tiers`, { name, priceCents, capacity });
 export const publishEvent = (eventId) => post(`/api/events/${encodeURIComponent(eventId)}/publish`);
 export const unpublishEvent = (eventId) => post(`/api/events/${encodeURIComponent(eventId)}/unpublish`);
 export const listMyEvents = ({ limit = 50, offset = 0 } = {}) => get(`/api/my/events${query({ limit, offset })}`);
+export const listEventStaff = (eventId) => get(`/api/events/${encodeURIComponent(eventId)}/staff`);
+export const assignStaff = (eventId, email) => post(`/api/events/${encodeURIComponent(eventId)}/staff`, { email });
 
 // ---- Mock card -> payment token ---------------------------------------------
 // The real gateway is a mock too: it takes a token, never a card number.

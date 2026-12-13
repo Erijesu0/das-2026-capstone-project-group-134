@@ -84,5 +84,7 @@ export function loginUrl(next) {
 
 // Where a person lands after logging in.
 export function homeFor(user) {
-  return user?.role === 'organizer' ? '/organizer.html' : '/';
+  if (user?.role === 'organizer') return '/organizer.html';
+  if (user?.role === 'staff') return '/checkin.html';
+  return '/';
 }
